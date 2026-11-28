@@ -30,6 +30,14 @@ DIRECT_GROUP_NAME = "🎯 本地直连"
 GAMING_PLATFORM_PROXIES_PREFIX = (
     f"name: {GAMING_PLATFORM_GROUP_NAME}, type: select, proxies: ["
 )
+REGION_GROUP_NAMES = (
+    "🇭🇰 香港节点",
+    "🇹🇼 台湾节点",
+    "🇯🇵 日本节点",
+    "🇸🇬 新加坡节点",
+    "🇺🇸 美国节点",
+)
+URL_TEST_OPTION_PATTERN = re.compile(r"(?:interval|tolerance):\s*\d+,\s*")
 MRS_URL_PATTERN = re.compile(
     r'https://[^"]*/DustinWin/ruleset_geodata@[^"/]+/(?P<filename>[^"/]+\.mrs)'
 )
@@ -122,14 +130,40 @@ def inject_direct_into_gaming_platform(line: str) -> str:
     return f"{line[:closing_index]}, {DIRECT_GROUP_NAME}{line[closing_index:]}"
 
 
+def rewrite_region_group_to_select(line: str) -> str:
+    for name in REGION_GROUP_NAMES:
+        marker = f"name: {name}, type: url-test"
+        if marker not in line:
+            continue
+
+        prefix, sep, filter_part = line.partition(', filter: "')
+        rewritten_prefix = prefix.replace("type: url-test", "type: select", 1)
+        rewritten_prefix = URL_TEST_OPTION_PATTERN.sub("", rewritten_prefix)
+        return f"{rewritten_prefix}{sep}{filter_part}"
+
+    return line
+
+
 def rewrite_line(line: str) -> str:
-    return inject_direct_into_gaming_platform(
-        inject_manual_select_into_ai_platform(rewrite_mrs_url(line))
+    return rewrite_region_group_to_select(
+        inject_direct_into_gaming_platform(
+            inject_manual_select_into_ai_platform(rewrite_mrs_url(line))
+        )
     )
 
 
 def transform_content(content: str) -> str:
     rewritten = "\n".join(rewrite_line(line) for line in content.splitlines()) + "\n"
+
+    missing_regions = [
+        name
+        for name in REGION_GROUP_NAMES
+        if f"name: {name}, type: select" not in rewritten
+    ]
+    if missing_regions:
+        raise ValueError(
+            f"Missing target region groups: {', '.join(missing_regions)}"
+        )
 
     if f"name: {MANUAL_SELECT_GROUP_NAME}, type: select" not in rewritten:
         raise ValueError(

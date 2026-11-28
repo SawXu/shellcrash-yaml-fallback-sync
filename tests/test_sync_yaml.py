@@ -6,19 +6,11 @@ from scripts.sync_yaml import (
     DIRECT_GROUP_NAME,
     GAMING_PLATFORM_GROUP_NAME,
     MANUAL_SELECT_GROUP_NAME,
+    REGION_GROUP_NAMES,
     build_upstream_url,
     parse_default_branch_from_ls_remote,
     parse_default_branch,
     transform_content,
-)
-
-
-REGION_GROUP_NAMES = (
-    "🇭🇰 香港节点",
-    "🇹🇼 台湾节点",
-    "🇯🇵 日本节点",
-    "🇸🇬 新加坡节点",
-    "🇺🇸 美国节点",
 )
 
 
@@ -28,15 +20,15 @@ proxy-groups:
   - {name: 🤖 AI 平台, type: select, proxies: [🚀 节点选择, 👑 高级节点, 🇭🇰 香港节点, 🇺🇸 美国节点]}
   - {name: 🕹️ 游戏平台, type: select, proxies: [🚀 节点选择, 👑 高级节点, 🇭🇰 香港节点, 🇺🇸 美国节点, {providers_tags}]}
   - {name: 🎯 本地直连, type: select, proxies: [DIRECT], hidden: true}
-  - {name: 👑 高级节点, type: url-test, tolerance: 50, include-all: true, filter: "(?i)(专线|专用)"}
-  - {name: 📉 省流节点, type: url-test, tolerance: 100, include-all: true, filter: "(0\\\\.[1-5]|低倍率)"}
-  - {name: ♻️ 自动选择, type: url-test, tolerance: 100, include-all: true}
+  - {name: 👑 高级节点, type: url-test, interval: 120, tolerance: 50, include-all: true, filter: "(?i)(专线|专用)"}
+  - {name: 📉 省流节点, type: url-test, interval: 120, tolerance: 100, include-all: true, filter: "(0\\\\.[1-5]|低倍率)"}
+  - {name: ♻️ 自动选择, type: url-test, interval: 120, tolerance: 100, include-all: true}
   - {name: 👉 手动选择, type: select, include-all: true}
-  - {name: 🇭🇰 香港节点, type: url-test, tolerance: 50, include-all: true, filter: "(?i)(🇭🇰|港|hk|hongkong|hong kong)"}
-  - {name: 🇹🇼 台湾节点, type: url-test, tolerance: 50, include-all: true, filter: "(?i)(🇹🇼|台|tw|taiwan|tai wan)"}
-  - {name: 🇯🇵 日本节点, type: url-test, tolerance: 50, include-all: true, filter: "(?i)(🇯🇵|日|jp|japan)"}
-  - {name: 🇸🇬 新加坡节点, type: url-test, tolerance: 50, include-all: true, filter: "(?i)(🇸🇬|新|sg|singapore)"}
-  - {name: 🇺🇸 美国节点, type: url-test, tolerance: 100, include-all: true, filter: "(?i)(🇺🇸|美|us|unitedstates|united states)"}
+  - {name: 🇭🇰 香港节点, type: url-test, interval: 120, tolerance: 50, include-all: true, filter: "(?i)(🇭🇰|港|hk|hongkong|hong kong)"}
+  - {name: 🇹🇼 台湾节点, type: url-test, interval: 120, tolerance: 50, include-all: true, filter: "(?i)(🇹🇼|台|tw|taiwan|tai wan)"}
+  - {name: 🇯🇵 日本节点, type: url-test, interval: 120, tolerance: 50, include-all: true, filter: "(?i)(🇯🇵|日|jp|japan)"}
+  - {name: 🇸🇬 新加坡节点, type: url-test, interval: 120, tolerance: 50, include-all: true, filter: "(?i)(🇸🇬|新|sg|singapore)"}
+  - {name: 🇺🇸 美国节点, type: url-test, interval: 120, tolerance: 100, include-all: true, filter: "(?i)(🇺🇸|美|us|unitedstates|united states)"}
 rule-providers:
   media:
     type: http
@@ -64,12 +56,30 @@ class TransformContentTests(unittest.TestCase):
             result,
         )
 
-    def test_preserves_region_groups_as_url_test(self) -> None:
+    def test_rewrites_region_groups_to_select_without_url_test_options(self) -> None:
         result = transform_content(SOURCE)
 
         for name in REGION_GROUP_NAMES:
-            self.assertIn(f"name: {name}, type: url-test", result)
-            self.assertNotIn(f"name: {name}, type: select", result)
+            line = next(
+                item for item in result.splitlines() if f"name: {name}," in item
+            )
+            self.assertIn(f"name: {name}, type: select, include-all: true, filter:", line)
+            self.assertNotIn("type: url-test", line)
+            self.assertNotIn("interval:", line)
+            self.assertNotIn("tolerance:", line)
+
+        self.assertIn("name: ♻️ 自动选择, type: url-test", result)
+        self.assertIn("name: 👑 高级节点, type: url-test", result)
+        self.assertIn("name: 📉 省流节点, type: url-test", result)
+
+    def test_raises_when_any_region_group_is_missing(self) -> None:
+        incomplete = SOURCE.replace(
+            '  - {name: 🇺🇸 美国节点, type: url-test, interval: 120, tolerance: 100, include-all: true, filter: "(?i)(🇺🇸|美|us|unitedstates|united states)"}\n',
+            "",
+        )
+
+        with self.assertRaisesRegex(ValueError, "Missing target region groups"):
+            transform_content(incomplete)
 
     def test_does_not_duplicate_manual_select_when_already_present(self) -> None:
         already_injected = SOURCE.replace(
