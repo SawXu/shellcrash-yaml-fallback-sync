@@ -3,6 +3,7 @@ import unittest
 
 from scripts.sync_yaml import (
     AI_PLATFORM_GROUP_NAME,
+    AUTO_SELECT_GROUP_NAME,
     DIRECT_GROUP_NAME,
     GAMING_PLATFORM_GROUP_NAME,
     MANUAL_SELECT_GROUP_NAME,
@@ -68,9 +69,17 @@ class TransformContentTests(unittest.TestCase):
             self.assertNotIn("interval:", line)
             self.assertNotIn("tolerance:", line)
 
-        self.assertIn("name: ♻️ 自动选择, type: url-test", result)
         self.assertIn("name: 👑 高级节点, type: url-test", result)
         self.assertIn("name: 📉 省流节点, type: url-test", result)
+
+    def test_removes_auto_select_group_and_references(self) -> None:
+        result = transform_content(SOURCE)
+
+        self.assertNotIn(AUTO_SELECT_GROUP_NAME, result)
+        self.assertIn(
+            "name: 🚀 节点选择, type: select, proxies: [👉 手动选择, 🇭🇰 香港节点, 🇺🇸 美国节点]",
+            result,
+        )
 
     def test_raises_when_any_region_group_is_missing(self) -> None:
         incomplete = SOURCE.replace(
