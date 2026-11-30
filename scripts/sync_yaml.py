@@ -30,6 +30,9 @@ DIRECT_GROUP_NAME = "🎯 本地直连"
 GAMING_PLATFORM_PROXIES_PREFIX = (
     f"name: {GAMING_PLATFORM_GROUP_NAME}, type: select, proxies: ["
 )
+AUTO_SELECT_GROUP_NAME = "♻️ 自动选择"
+AUTO_SELECT_GROUP_MARKER = f"name: {AUTO_SELECT_GROUP_NAME},"
+PROXIES_LIST_PATTERN = re.compile(r"(proxies:\s*\[)([^\]]*)(\])")
 REGION_GROUP_NAMES = (
     "🇭🇰 香港节点",
     "🇹🇼 台湾节点",
@@ -144,16 +147,46 @@ def rewrite_region_group_to_select(line: str) -> str:
     return line
 
 
+def remove_auto_select_from_proxies(line: str) -> str:
+    if AUTO_SELECT_GROUP_NAME not in line or "proxies:" not in line:
+        return line
+
+    def replace(match: re.Match[str]) -> str:
+        prefix, items_str, suffix = match.groups()
+        items = [
+            item.strip()
+            for item in items_str.split(",")
+            if item.strip() and item.strip() != AUTO_SELECT_GROUP_NAME
+        ]
+        return f"{prefix}{', '.join(items)}{suffix}"
+
+    return PROXIES_LIST_PATTERN.sub(replace, line, count=1)
+
+
 def rewrite_line(line: str) -> str:
-    return rewrite_region_group_to_select(
-        inject_direct_into_gaming_platform(
-            inject_manual_select_into_ai_platform(rewrite_mrs_url(line))
+    return remove_auto_select_from_proxies(
+        rewrite_region_group_to_select(
+            inject_direct_into_gaming_platform(
+                inject_manual_select_into_ai_platform(rewrite_mrs_url(line))
+            )
         )
     )
 
 
 def transform_content(content: str) -> str:
-    rewritten = "\n".join(rewrite_line(line) for line in content.splitlines()) + "\n"
+    rewritten = (
+        "\n".join(
+            rewrite_line(line)
+            for line in content.splitlines()
+            if AUTO_SELECT_GROUP_MARKER not in line
+        )
+        + "\n"
+    )
+
+    if AUTO_SELECT_GROUP_NAME in rewritten:
+        raise ValueError(
+            f"Failed to remove {AUTO_SELECT_GROUP_NAME} from generated content"
+        )
 
     missing_regions = [
         name
